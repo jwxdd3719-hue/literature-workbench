@@ -1,0 +1,47 @@
+{% from 'locations.html' import location %}
+{% macro badge(entry, enabled) -%}
+    {% set labels = {'verified':'已核验 DOI','pending':'待核验','unconfirmed':'DOI 无法确认','not_found':'Crossref 未找到 DOI','failed':'DOI 核验失败'} %}
+    <span class="pill {{ 'ok' if entry.doi_state == 'verified' else 'caution' if entry.doi_state in ['unconfirmed','failed'] else '' }}">
+        {{ 'DOI 核验已关闭' if entry.doi_state == 'pending' and not enabled else labels.get(entry.doi_state, '原文未提供 DOI') }}{% if entry.doi_source == 'datacite_arxiv' and entry.doi_state == 'verified' %} · DataCite{% endif %}
+    </span>
+{%- endmacro %}
+{% set job = paper.doi_job %}
+{% set active = doi_enabled and paper.version_state == 'ready' and job and job.status in ['queued','running','waiting_retry'] %}
+<div data-doi-active="{{ 'true' if active else 'false' }}">
+    <h2>参考文献与 DOI</h2>
+    {% if paper.raw_doi %}
+    <p class="citation-actions"><span>论文原文 DOI <code>{{ paper.raw_doi }}</code></span>
+        {{ badge(paper, doi_enabled) }}
+        {% if paper.doi_url %}<a href="{{ paper.doi_url }}" target="_blank" rel="noopener noreferrer">打开 DOI</a>{% endif %}
+        {% if paper.doi_error %}<span class="muted">{{ paper.doi_error.message }}</span>{% endif %}
+    </p>
+    {% endif %}
+    {% if active %}
+    <p class="muted" aria-live="polite">{{ '等待 DOI 核验重试' if job.status == 'waiting_retry' else '正在核验 DOI' }} · {{ job.progress.done + job.progress.failed }}/{{ job.progress.total }}</p>
+    {% elif doi_enabled and paper.version_state == 'ready' and job and job.status in ['failed','partial','interrupted'] %}
+    <div class="citation-actions">
+        {% if job.status == 'partial' %}<span class="muted">部分核验失败</span>{% endif %}
+        <button type="button" class="button secondary" data-doi-retry="{{ job.job_id }}" data-mode="{{ 'unfinished' if job.status == 'interrupted' else 'failed' }}">
+            {{ '恢复未完成的 DOI 核验' if job.status == 'interrupted' else '重试失败的 DOI 核验' }}
+        </button>
+    </div>
+    {% endif %}
+    {% if paper.references %}
+    <ol class="references">
+        {% for reference in paper.references %}
+        <li id="ref-{{ reference.id }}">
+            <p lang="en">{% for part in reference.citation_parts %}{% if part.href %}<a href="{{ part.href }}" target="_blank" rel="noopener noreferrer">{{ part.text }}</a>{% else %}{{ part.text }}{% endif %}{% endfor %}</p>
+            <div class="citation-actions">
+                {% if reference.target_paper_id %}<a href="/papers/{{ reference.target_paper_id }}" class="citation-target" title="{{ reference.target_title or '打开库内论文' }}">打开被引论文</a>
+                {% elif reference.match_state == 'ambiguous' %}<span class="pill caution">库内有多个候选版本</span>{% endif %}
+                {{ badge(reference, doi_enabled) }}
+                {% if reference.doi_url %}<a href="{{ reference.doi_url }}" target="_blank" rel="noopener noreferrer">打开 DOI</a>{% endif %}
+                {% if reference.parse_state == 'needs_review' %}<span class="pill caution">引文解析待核对</span>{% endif %}
+                {% if reference.locations %}{{ location(paper.id, reference.locations[0].page, reference.locations[-1].page) }}{% endif %}
+            </div>
+            {% if reference.doi_error %}<p class="muted">{{ reference.doi_error.message }}</p>{% endif %}
+        </li>
+        {% endfor %}
+    </ol>
+    {% endif %}
+</div>

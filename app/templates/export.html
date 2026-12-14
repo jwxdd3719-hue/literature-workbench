@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}导出记录 #{{ result.export_id }} · 文献工作台{% endblock %}
+{% block content %}
+<a class="back" href="/exports">← 返回导出记录</a>
+<div class="page-head"><h1>导出 #{{ result.export_id }}</h1><a href="/papers">返回文献库</a></div>
+<section class="panel" id="export-result" data-export-id="{{ result.export_id }}" aria-label="导出进度">
+    <p id="export-message" class="message" role="alert" hidden></p>
+    <div id="export-status">{% include "export_status.html" %}</div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/export-status.js" type="module"></script>{% endblock %}

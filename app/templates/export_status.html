@@ -1,0 +1,26 @@
+{% set active = result.status in ['queued','running'] %}
+{% set labels = {'queued':'排队中','running':'生成中','succeeded':'已完成','partial':'部分文件失败','failed':'导出失败','interrupted':'导出已中断'} %}
+{% set files = {'pending':'等待生成','running':'写入中','ready':'已生成','failed':'写入失败','interrupted':'已中断'} %}
+{% set can_retry = result.status in ['partial','failed','interrupted'] and (not result.error or result.error.retryable) %}
+<div data-export-active="{{ 'true' if active else 'false' }}">
+    <div class="page-head">
+        <div><h2>{{ labels[result.status] }}</h2>
+            <p class="muted" aria-live="polite">{{ result.files|selectattr('state','equalto','ready')|list|length }}/{{ result.files|length }} 个文件已生成</p>
+        </div>
+        {% if result.download_url %}<a class="button" href="{{ result.download_url }}" download>下载 ZIP</a>
+        {% elif can_retry %}<button class="button" type="button" data-export-retry="{{ result.job_id }}" data-mode="{{ 'unfinished' if result.status == 'interrupted' else 'failed' }}">{{ '恢复未完成的文件' if result.status == 'interrupted' else '重试失败文件' }}</button>{% endif %}
+    </div>
+    {% if result.error %}<p class="message">{{ result.error.message }}</p>{% endif %}
+    <ul class="paper-list result-list">
+        {% for file in result.files %}
+        <li class="paper-row">
+            <div><code>{{ file.path }}</code>{% if file.error %}<p class="muted">{{ file.error.message }}</p>{% endif %}</div>
+            <div class="form-actions">
+                <span class="pill {{ 'caution' if file.state in ['failed','interrupted'] else 'ok' if file.state == 'ready' else '' }}">{{ files[file.state] }}</span>
+                {% if can_retry and file.state in ['failed','interrupted'] %}<button type="button" class="button secondary" data-export-retry="{{ result.job_id }}"
+                    data-mode="{{ 'unfinished' if file.state == 'interrupted' else 'failed' }}" data-file="{{ file.path }}">仅重试此文件</button>{% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+</div>

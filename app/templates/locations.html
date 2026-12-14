@@ -1,0 +1,4 @@
+{% macro location(paper_id, page_from, page_to) -%}
+<a class="page-link" href="/papers/{{ paper_id }}/pdf-view/{{ page_from }}">PDF 第 {{ page_from }} 页</a>
+{%- if page_to != page_from %} <span class="muted">至</span> <a class="page-link" href="/papers/{{ paper_id }}/pdf-view/{{ page_to }}">第 {{ page_to }} 页</a>{% endif %}
+{%- endmacro %}

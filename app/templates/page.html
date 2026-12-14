@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}PDF 第 {{ page_no }} 页 · 文献工作台{% endblock %}
+{% block content %}
+<a class="back" href="/papers/{{ paper.id }}">← 返回论文</a>
+<div class="page-head">
+    <div><h1>PDF 文件第 {{ page_no }} 页</h1><p class="muted">{{ paper.title or paper.original_name }} · 共 {{ paper.page_count }} 页</p></div>
+    <a class="button secondary" href="/api/v1/papers/{{ paper.id }}/pdf#page={{ page_no }}" target="_blank" rel="noopener">在 PDF 查看器打开</a>
+</div>
+<div class="pagination">
+    {% if page_no > 1 %}<a href="/papers/{{ paper.id }}/pdf-view/{{ page_no - 1 }}">上一页</a>{% endif %}
+    {% if page_no < paper.page_count %}<a href="/papers/{{ paper.id }}/pdf-view/{{ page_no + 1 }}">下一页</a>{% endif %}
+</div>
+<img class="page-preview" src="/api/v1/papers/{{ paper.id }}/pdf/pages/{{ page_no }}" alt="原 PDF 文件第 {{ page_no }} 页">
+{% endblock %}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    {% if 'library_session' in request.scope %}<meta name="library-session" content="{{ request.scope.library_session }}">{% endif %}
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}文献工作台{% endblock %}</title>
+    <link rel="stylesheet" href="/static/workbench.css">
+{% if desktop_mode %}<script type="module" src="/desktop-assets/bridge.js"></script>{% endif %}
+</head>
+<body>
+    <header class="site-header">
+        <div class="nav">
+            <a class="brand" href="/papers">文献工作台</a>
+            <nav aria-label="主导航">
+                {% if desktop_mode %}<a href="/desktop">桌面文献库</a><a href="/desktop/settings">设置</a>{% endif %}
+                <a href="/papers" {% if request.url.path.startswith('/papers') %}aria-current="page"{% endif %}>文献库</a>
+                {% if desktop_mode %}<a href="/desktop/tasks">后台任务</a>{% endif %}
+                <a href="/import" {% if request.url.path == '/import' %}aria-current="page"{% endif %}>批量导入</a>
+            </nav>
+        </div>
+    </header>
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+    {% block scripts %}{% endblock %}
+    {% if desktop_mode %}
+    <dialog id="desktop-classic-exit">
+        <h2>保存进度并退出？</h2>
+        <p>后台任务仍在运行。重新打开工作台可以继续处理未完成部分。</p>
+        <button type="button" id="desktop-classic-return">返回工作台</button>
+        <button type="button" id="desktop-classic-accept">保存进度并退出</button>
+    </dialog>
+    <script type="module" src="/desktop-assets/desktop-close.js"></script>
+    {% endif %}
+</body>
+</html>
