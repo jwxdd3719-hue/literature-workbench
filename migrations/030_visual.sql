@@ -1,0 +1,15 @@
+CREATE TABLE visual_jobs(
+ paper INTEGER PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
+ generation INTEGER NOT NULL, state TEXT NOT NULL);
+CREATE TABLE visual_runs(
+ token TEXT PRIMARY KEY,paper INTEGER REFERENCES papers(id) ON DELETE CASCADE,
+ plan TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE visual_calls(
+ token TEXT REFERENCES visual_runs(token) ON DELETE CASCADE,page INTEGER,
+ fingerprint TEXT, state TEXT, receipt TEXT, response BLOB, PRIMARY KEY(token,page));
+CREATE TABLE visual_versions(
+ version TEXT PRIMARY KEY,paper INTEGER REFERENCES papers(id) ON DELETE CASCADE,
+ label TEXT, snapshot TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE visual_caps(identity TEXT PRIMARY KEY, spec TEXT);
+CREATE TABLE visual_events(id INTEGER PRIMARY KEY,paper INTEGER REFERENCES papers(id) ON DELETE CASCADE,
+ token TEXT,page INTEGER,event TEXT,details TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);

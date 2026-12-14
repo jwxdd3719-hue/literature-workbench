@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}文献库 · 文献工作台{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div><h1>文献库</h1><p class="muted">{{ papers.total }} 篇{% if filter_query %}符合当前筛选{% else %}已入库{% endif %}</p></div>
+    <a class="button" href="/import">导入 PDF</a>
+</div>
+<form class="panel library-filter" action="/papers" method="get">
+    <div>
+        <label for="category-filter">主分类</label>
+        <select id="category-filter" name="category_id">
+            <option value="">全部分类</option>
+            <option value="uncategorized" {% if category_id == 'uncategorized' %}selected{% endif %}>未分类</option>
+            {% for category in categories %}
+            <option value="{{ category.id }}" {% if category_id == category.id|string %}selected{% endif %}>{{ category.name }}{% if not category.active %}（已停用）{% endif %}</option>
+            {% endfor %}
+        </select>
+    </div>
+    {% if tags or tag_ids %}
+    <fieldset>
+        <legend>标签 <span class="muted">需同时满足</span></legend>
+        <div class="tag-line">
+            {% for tag in tags %}
+            <label class="filter-tag"><input type="checkbox" name="tag_id" value="{{ tag.id }}" {% if tag.id in tag_ids %}checked{% endif %}> {{ tag.name }}</label>
+            {% endfor %}
+            {% for old in tag_ids if old not in tags|map(attribute='id')|list %}
+            <label class="filter-tag"><input type="checkbox" name="tag_id" value="{{ old }}" checked> 已移除的标签 #{{ old }}</label>
+            {% endfor %}
+        </div>
+    </fieldset>
+    {% endif %}
+    <div class="form-actions">
+        <button class="button" type="submit">筛选</button>
+        {% if filter_query %}<a href="/papers">清除筛选</a>{% endif %}
+        <a href="/categories">管理主题</a>
+    </div>
+</form>
+<div class="form-actions export-toolbar">
+    <button class="button" id="open-export" type="button" disabled>批量导出</button>
+    <span class="muted" id="export-selection" aria-live="polite">已选 0 篇</span>
+    <button class="button secondary" id="clear-export" type="button" hidden>清除所选</button>
+    <a href="/exports">导出记录</a>
+</div>
+{% if papers['items'] %}
+<div class="paper-list">
+    {% for paper in papers['items'] %}
+    <article class="paper-row">
+        <div>
+            <h2><a href="/papers/{{ paper.id }}">{{ paper.title or paper.original_name }}</a></h2>
+            <p class="muted">{{ paper.authors|join('、') or '作者未提取' }}{% if paper.year %} · {{ paper.year }}{% endif %} · {{ paper.page_count }} 页</p>
+            <div class="tag-line row-tags">
+                <a href="/papers?category_id={{ paper.category.id if paper.category else 'uncategorized' }}">{{ paper.category.name if paper.category else '未分类' }}</a>
+                {% for tag in paper.tags %}<a class="pill" href="/papers?tag_id={{ tag.id }}">{{ tag.name }}</a>{% endfor %}
+            </div>
+        </div>
+        <div class="row-actions">
+            <span class="pill {{ 'caution' if paper.parse_state == 'needs_review' or paper.review_state == 'needs_attention' else 'ok' }}">
+                {% if paper.review_state == 'processing' %}初筛中{% elif paper.review_state == 'needs_attention' %}初筛有待办{% elif paper.parse_state == 'needs_review' %}待核对{% else %}已入库{% endif %}
+            </span>
+            <label class="filter-tag"><input type="checkbox" data-export-paper="{{ paper.id }}"
+                  aria-label="选中 {{ paper.title or paper.original_name }}"> 选择导出</label>
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% if offset or offset + 50 < papers.total %}
+<div class="pagination">
+    {% if offset %}<a href="?offset={{ [offset - 50, 0]|max }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}">上一页</a>{% endif %}
+    {% if offset + 50 < papers.total %}<a href="?offset={{ offset + 50 }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}">下一页</a>{% endif %}
+</div>
+{% endif %}
+{% else %}
+<div class="panel empty">
+    {% if filter_query %}当前分类和标签条件下没有论文。<a href="/papers">清除筛选</a>
+    {% else %}文献库为空。导入带文字层的英文 PDF 后即可浏览原文。{% endif %}
+</div>
+{% endif %}
+<dialog id="export-dialog" aria-labelledby="export-title">
+    <form id="export-form">
+        <h2 id="export-title">批量导出</h2>
+        <p class="muted" id="export-summary"></p>
+        {% if not desktop_mode %}
+        <div id="export-options" aria-live="polite"></div>
+        <label><input type="checkbox" id="include-revision-history">随中英对照导出模型原译和校订记录</label>
+        {% endif %}
+        <p class="message" id="export-error" role="alert" hidden></p>
+        <div class="form-actions"><button class="button" type="submit" disabled>生成 ZIP</button>
+          <button class="button secondary" id="cancel-export" type="button">关闭</button></div>
+    </form>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="/static/export.js" type="module"></script>{% endblock %}

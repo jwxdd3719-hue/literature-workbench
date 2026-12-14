@@ -1,0 +1,72 @@
+{% macro evidence_item(item, paper_id) -%}
+    <p>{{ item.text_zh or "尚无内容。" }}</p>
+    {% if item.evidence %}
+    <ul class="evidence">
+        {% for point in item.evidence %}
+        <li>
+            {% if point.page_from %}
+            <a class="page-link" href="/papers/{{ paper_id }}/pdf-view/{{ point.page_from }}">PDF 第 {{ point.page_from }} 页</a>
+            {% if point.page_to != point.page_from %}<a class="page-link" href="/papers/{{ paper_id }}/pdf-view/{{ point.page_to }}">至第 {{ point.page_to }} 页</a>{% endif %}
+            {% endif %}
+            {% if point.section_title %}<span class="muted">{{ point.section_title }}</span>{% endif %}
+            {% if point.quote %}<q lang="en">{{ point.quote }}</q>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+{%- endmacro %}
+{% set job_labels = {'queued':'排队','running':'处理中','waiting_retry':'等待重试','succeeded':'已完成','skipped':'已跳过','failed':'失败','interrupted':'已中断'} %}
+{% set active = paper.initial_review_jobs|selectattr('status','in',['queued','running','waiting_retry'])|list %}
+{% set translation_job = paper.initial_review_jobs|selectattr('type','equalto','abstract_translate')|first|default(none) %}
+{% set notes_job = paper.initial_review_jobs|selectattr('type','equalto','reading_notes')|first|default(none) %}
+<div class="review-stack" data-review-active="{{ 'true' if active else 'false' }}">
+    <section class="panel" id="abstract-zh">
+        <h2>中文摘要译文</h2>
+        {% if paper.abstract_translation and paper.abstract_translation.text_zh %}
+        <p class="translation">{{ paper.abstract_translation.text_zh }}</p>
+
+        {% elif paper.abstract_source_status == 'missing' %}
+        <p class="muted">尚未从 PDF 提取到摘要。</p>
+        {% elif paper.abstract_source_status == 'needs_review' and (not translation_job or translation_job.status == 'skipped') %}
+        <p class="muted">尚未提取到完整摘要。</p>
+        {% else %}
+        <p class="muted">{{ job_labels[translation_job.status] if translation_job else '尚未生成' }}</p>
+        {% endif %}
+    </section>
+    <section class="panel" id="ai-notes">
+        <h2>AI 阅读笔记</h2>
+        {% if paper.reading_notes %}
+        {% set items = paper.reading_notes['items'] %}
+        <div class="note-section">
+            <h3>研究问题</h3>
+            {{ evidence_item(items.question, paper.id) }}
+        </div>
+        <div class="note-section">
+            <h3>研究方法</h3>
+            {{ evidence_item(items.method, paper.id) }}
+        </div>
+        <div class="note-section">
+            <h3>主要结果与作者主张的贡献</h3>
+            <h4>主要结果</h4>
+            {{ evidence_item(items.results, paper.id) }}
+            <h4>作者主张的贡献</h4>
+            {{ evidence_item(items.contribution, paper.id) }}
+        </div>
+        {% else %}
+        <p class="muted">{{ job_labels[notes_job.status] if notes_job else '尚未生成' }}</p>
+        {% endif %}
+        {% if not paper.initial_review_jobs and paper.version_state != 'awaiting_decision' %}
+        <button type="button" class="button secondary" data-start-review>生成初筛</button>
+        {% else %}
+        <ul class="review-jobs" aria-label="初筛任务">
+            {% for job in paper.initial_review_jobs %}
+            <li>
+                <span>{{ job.label }} · {{ '原文无可用摘要' if job.type == 'abstract_translate' and job.status == 'skipped' else job_labels[job.status] }}</span>
+                {% if job.error %}<span class="muted">{{ job.error.message }}</span>{% endif %}
+                {% if job.can_retry and paper.version_state != 'awaiting_decision' %}<button type="button" class="button secondary" data-retry-review="{{ job.job_id }}">重试{{ job.label }}</button>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </section>
+</div>

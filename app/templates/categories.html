@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}管理主分类 · 文献工作台{% endblock %}
+{% block content %}
+<a class="back" href="/papers">← 返回文献库</a>
+<h1>历史主分类</h1>
+<p>原值已保留。请在文献库右栏调整论文归属，或到研究管理中预览映射。</p>
+{% if desktop_mode %}<a href="/desktop/research">进入研究管理</a>{% endif %}
+<ul>{% for c in categories %}<li>{{ c.name }}{% if not c.active %}（已停用）{% endif %}</li>{% endfor %}</ul>
+{% endblock %}

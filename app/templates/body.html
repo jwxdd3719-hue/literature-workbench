@@ -1,0 +1,150 @@
+{% from "locations.html" import location %}
+{% macro scope_label(scope, sections) -%}
+{% if scope.scope == 'full' %}全文{% else -%}
+{% for section in sections if section.id == scope.section_id %}{{ section.title }}{% endfor %}
+{%- endif %}
+{%- endmacro %}
+{% macro formulas_for(paper_id, unit, spans) -%}
+{% for span in spans %}
+<figure class="formula">
+    <img loading="lazy" src="/api/v1/papers/{{ paper_id }}/body/{{ unit.id }}/formulas/{{ loop.index0 }}"
+         alt="原 PDF 公式 {{ span.number or '' }}">
+    <figcaption class="muted">原 PDF 公式 {{ span.number or '' }}</figcaption>
+</figure>
+{% endfor %}
+{%- endmacro %}
+{% macro render_segments(segments) -%}
+{% for segment in segments -%}
+{% if segment.script == 'sub' %}<sub>{{ segment.text }}</sub>
+{%- elif segment.script == 'sup' %}<sup>{{ segment.text }}</sup>
+{%- else %}{{ segment.text }}{% endif -%}
+{% endfor %}
+{%- endmacro %}
+
+{% set active = body.active_job %}
+<div class="translation-controls panel" data-body-active="{{ 'true' if active else 'false' }}">
+    <div class="page-head">
+        <div>
+            <h2>正文 · {{ scope_label(body.scope, body.sections) }}</h2>
+            <p class="muted">{{ body.total }} 段
+                {% if body.scope.page_from %} · {{ location(paper_id, body.scope.page_from, body.scope.page_to) }}{% endif %}
+                {% if body.parse_progress.needs_review %} · 原文 {{ body.parse_progress.needs_review }} 段待核对{% endif %}
+            </p>
+        </div>
+        {% if not body.read_only %}<div class="form-actions translation-actions">
+            {% if section_id %}<button class="button" type="button" data-translate="section" {% if active or not body.total %}disabled{% endif %}>翻译本章</button>{% endif %}
+            <button class="button {% if section_id %}secondary{% endif %}" type="button" data-translate="full"
+                    {% if active or (not body.total and not section_id) %}disabled{% endif %}>全文翻译</button>
+        </div>{% endif %}
+    </div>
+    {% if body.total %}
+    {% set p = body.progress %}
+    <p class="progress-line" aria-live="polite">
+        <span>已完成 {{ p.completed }}</span><span>待核对 {{ p.needs_review }}</span>
+        <span>失败 {{ p.failed }}</span><span>未处理 {{ p.pending }}</span>
+        {% if p.running %}<span>处理中 {{ p.running }}</span>{% endif %}
+        {% if p.retry_wait %}<span>等待重试 {{ p.retry_wait }}</span>{% endif %}
+        {% if p.interrupted %}<span>中断 {{ p.interrupted }}</span>{% endif %}
+        {% if p.reused %}<span>复用 {{ p.reused }}</span>{% endif %}
+    </p>
+    {% endif %}
+    {% if active %}
+    <p class="muted">
+        {% if active.status == 'queued' %}排队中{% elif active.status == 'waiting_retry' %}等待模型重试{% else %}正在翻译{% endif %}
+        · {{ scope_label(active.scope, body.sections) }}
+        {% if active.scope.section_id != section_id %}
+        <a href="/papers/{{ paper_id }}{% if active.scope.section_id %}?section={{ active.scope.section_id }}{% endif %}#body">打开任务范围</a>
+        {% endif %}
+    </p>
+    {% elif body.retry_targets and not body.read_only %}
+    <div class="form-actions retry-actions">
+        {% for target in body.retry_targets %}
+        <button class="button secondary" type="button" data-body-retry="{{ target.job_id }}" data-mode="{{ target.mode }}">
+            {{ '恢复未完成' if target.mode == 'unfinished' else '重试失败部分' }} · {{ scope_label(target.scope, body.sections) }}
+        </button>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+{% for unit in body['items'] %}
+    {% if loop.first or unit.section_id != loop.previtem.section_id %}
+        {% for section in body.sections if section.id == unit.section_id %}
+        <h3 class="section-head">{{ section.title }}
+            {% if section.parse_state == 'needs_review' %}<span class="pill caution">章节待核对</span>
+            {{ location(paper_id, section.page_from, section.page_to) }}{% endif %}
+        </h3>
+        {% endfor %}
+    {% endif %}
+    {% set formula_spans = unit.protected_spans|selectattr('kind', 'equalto', 'display_formula')|list %}
+    {% set t = unit.translation %}
+    <article class="panel paragraph" id="unit-{{ unit.id }}">
+        <div class="unit-head">
+            <span class="muted">P{{ '%04d'|format(unit.ordinal) }}</span>
+            {{ location(paper_id, unit.page_from, unit.page_to) }}
+        </div>
+        <div class="translation-grid">
+            <div class="original-column">
+                <p class="column-title">原文
+                    {% if unit.parse_state == 'needs_review' %}<span class="pill caution">原文解析待核对</span>{% endif %}
+                </p>
+                {% if formula_spans %}
+                {{ formulas_for(paper_id, unit, formula_spans) }}
+                <details><summary>查看提取文字</summary><p class="source">{{ unit.original_text }}</p></details>
+                {% else %}
+                <p class="source">{{ unit.original_text or '此处没有可用文字，请查看原 PDF。' }}</p>
+                {% endif %}
+                {% if unit.issue_codes %}
+                <p class="reason">
+                    {% for code in unit.issue_codes %}
+                    {{ {'FORMULA_TRUNCATED':'公式疑似截断。','GLYPH_LOSS':'部分字形映射或上下标待核对。','ORDER_UNCERTAIN':'阅读顺序待核对。','CONTINUATION_UNCERTAIN':'段落续接待核对。','TEXT_GAP':'该页含图像且文字层不足。'}.get(code, '提取位置待核对。') }}
+                    {% endfor %}
+                </p>
+                {% endif %}
+            </div>
+            <div class="translated-column">
+                <p class="column-title">中文译文
+                    {% if t.state == 'needs_review' %}<span class="pill caution">待核对</span>{% endif %}
+                </p>
+                {% if t.text_zh is not none %}
+                    {% if formula_spans %}
+                    {{ formulas_for(paper_id, unit, formula_spans) }}
+                    <p class="muted">沿用原文公式和编号。</p>
+                    {% elif t.segments %}
+                    <p class="translation-text">{{ render_segments(t.segments) }}</p>
+                    {% else %}
+                    <p class="translation-text">{{ t.text_zh }}</p>
+                    {% endif %}
+                    {% if t.issue_codes %}
+                    <p class="reason">
+                        {% for code in t.issue_codes %}
+                        {{ {'TERM_INCONSISTENT':'术语译法待核对。','MODEL_NEW_NUMBER':'译文含有待核对的数值。','MODEL_NOTATION_FORMAT':'符号已按原文恢复，请核对它在译句中修饰的内容。','MODEL_NOTATION_CONTEXT':'变量与译句中相邻的术语可能错配，请核对原文。','MODEL_CLAUSE_RETRY':'请核对分句重试后的上下文衔接。'}.get(code, '译文待核对。') }}
+                        {% endfor %}
+                    </p>
+                    {% endif %}
+                {% elif t.state == 'blocked_by_source' %}
+                <p class="muted">原文文字不足，请核对 PDF。</p>
+                {% elif t.work_state == 'running' %}
+                <p class="muted">正在翻译。</p>
+                {% elif t.work_state == 'retry_wait' %}
+                <p class="muted">等待重试。{% if t.error %}{{ t.error.message }}{% endif %}</p>
+                {% elif t.work_state == 'interrupted' %}
+                <p class="reason">翻译已中断，可恢复未完成的段落。</p>
+                {% elif t.work_state == 'pending' %}
+                <p class="muted">待处理。</p>
+                {% elif t.state == 'failed' %}
+                <p class="reason">翻译失败。{% if t.error %}{{ t.error.message }}{% endif %}</p>
+                {% else %}
+                <p class="muted">尚未翻译。</p>
+                {% endif %}
+            </div>
+        </div>
+    </article>
+{% endfor %}
+{% if not body['items'] %}<p class="panel muted">此范围暂无可显示正文。</p>{% endif %}
+{% if offset or offset + 50 < body.total %}
+<div class="pagination">
+    {% if offset %}<a href="?offset={{ [offset - 50, 0]|max }}{% if section_id %}&amp;section={{ section_id }}{% endif %}#body">上一页</a>{% endif %}
+    {% if offset + 50 < body.total %}<a href="?offset={{ offset + 50 }}{% if section_id %}&amp;section={{ section_id }}{% endif %}#body">下一页</a>{% endif %}
+</div>
+{% endif %}

@@ -1,0 +1,406 @@
+{% macro model_role(role, label) %}
+<div class="model-role">
+    <label class="model-choice">{{ label }}<select id="{{ role }}-model" disabled><option>读取中…</option></select></label>
+    <label class="model-choice">思考强度<select id="{{ role }}-effort" aria-label="{{ label }}思考强度" disabled><option>沿用原策略</option></select></label>
+</div>
+{% endmacro %}
+{% macro pdf_pane(panel_id, prefix, title, translation=false) %}
+<section id="{{ panel_id }}" class="reader-pane pdf-view" aria-labelledby="{{ prefix }}-title"{% if translation %} hidden{% endif %}>
+    <header class="pdf-tools">
+        <div class="pdf-version-row">
+            <strong id="{{ prefix }}-title">{{ title }}</strong>
+            {% if translation %}
+            <select id="pdf-version" aria-label="切换译文版本" hidden></select>
+            {% endif %}
+        </div>
+        <div class="pdf-controls">
+            <div class="pager" aria-label="{{ title }}翻页">
+                <button id="{{ prefix }}-prev" aria-label="{{ title }}上一页">‹</button>
+                <input class="pdf-page-input" type="number" id="{{ prefix }}-page" min="1" aria-label="{{ title }}页码">
+                <span id="{{ prefix }}-total"></span>
+                <button id="{{ prefix }}-next" aria-label="{{ title }}下一页">›</button>
+            </div>
+            <div class="pager" aria-label="{{ title }}缩放">
+                <button id="{{ prefix }}-zoom-out" aria-label="{{ title }}缩小">−</button>
+                <button id="{{ prefix }}-zoom" title="恢复默认缩放">100%</button>
+                <button id="{{ prefix }}-zoom-in" aria-label="{{ title }}放大">＋</button>
+            </div>
+            <div class="pager" aria-label="{{ title }}搜索">
+                <input class="pdf-query" id="{{ prefix }}-query" type="search" maxlength="160" placeholder="搜索" aria-label="搜索{{ title }}">
+                <button id="{{ prefix }}-back" aria-label="上一个匹配">↑</button>
+                <button id="{{ prefix }}-find" aria-label="下一个匹配">↓</button>
+                <small id="{{ prefix }}-matches" aria-live="polite"></small>
+            </div>
+        </div>
+        {% if translation %}<small id="pdf-legacy-draft" class="muted" hidden>此版本可能包含原文。</small>{% endif %}
+    </header>
+    <div id="{{ prefix }}-scroll" class="pdf-scroll" tabindex="0" aria-label="阅读{{ title }}">
+        <div class="pdf-sheet">
+            <img id="{{ prefix }}-image" alt="">
+            <div id="{{ prefix }}-text" class="pdf-text"></div>
+            <div id="{{ prefix }}-highlight" class="pdf-highlight" aria-hidden="true"></div>
+        </div>
+    </div>
+</section>
+{% endmacro %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    {% if 'library_session' in request.scope %}<meta name="library-session" content="{{ request.scope.library_session }}">{% endif %}
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>文献工作台</title>
+    <link rel="stylesheet" href="/desktop-assets/desktop.css">
+    <link rel="stylesheet" href="/desktop-assets/desktop-tex.css">
+<link rel="stylesheet" href="/desktop-assets/research.css">
+</head>
+<body data-paper="{{ paper_id or '' }}">
+    <aside class="sidebar">
+        <a class="brand" href="/desktop"><span class="brand-mark" aria-hidden="true">▤</span><span>文献工作台<small>Literature Workbench</small></span></a>
+        <nav aria-label="工作台导航">
+            <a href="/desktop" id="nav-library"><span aria-hidden="true">▦</span> 文献库</a>
+            <a href="/desktop/tasks" id="nav-tasks"><span aria-hidden="true">≡</span> 后台任务</a>
+            <a href="/import" data-needs-library><span aria-hidden="true">＋</span> 批量导入</a>
+            <a href="/exports" data-needs-library><span aria-hidden="true">↧</span> 导出记录</a>
+            <a href="/categories" data-needs-library><span aria-hidden="true">◇</span> 主分类管理</a>
+        </nav>
+        <div class="sidebar-foot">
+            <a href="/desktop/settings" id="nav-settings"><span aria-hidden="true">⚙</span> 设置</a>
+            <div class="local-indicator"><span></span><div id="library-location" title="">本地文献库</div></div>
+        </div>
+    </aside>
+    <main id="workspace">
+        <p class="notice" id="notice" role="status" hidden></p>
+        <section id="setup" data-group="文献库" class="setup" hidden>
+            <h1>打开文献库</h1>
+            <p class="muted">选择包含 library.sqlite3 的历史库目录，或在本机创建新库。</p>
+            <form id="open-library">
+                <label for="library-path">文献库目录</label>
+                <div class="inline"><input id="library-path" required placeholder="C:\Documents\Literature Workbench"><button type="button" data-browse="folder" data-for="library-path">浏览</button></div>
+                <div class="actions"><button class="primary" type="submit" value="open">打开已有文献库</button><button type="submit" value="create">创建新文献库</button></div>
+            </form>
+        </section>
+        <section id="research" hidden>
+            <header class="page-heading"><h1>研究管理</h1><span id="rs-version"></span></header>
+            <section id="rs-automatic" class="review-row" aria-labelledby="rs-auto-title">
+                <div class="automatic-heading"><h2 id="rs-auto-title">自动分析</h2>
+                    <span id="rs-auto-status" role="status">读取中…</span>
+                </div>
+                <div class="actions">
+                    <button id="rs-enable" class="primary">开启自动分析</button>
+                    <button id="rs-revoke" hidden>关闭自动分析</button>
+                    <a href="/desktop/settings">模型设置</a>
+                    <button id="rs-billing">额度与核账</button>
+                    <a href="/desktop/tasks">任务记录</a>
+                </div>
+                <details class="automatic-details">
+                    <summary>模型与用量</summary>
+                    <p id="rs-auto-model"></p><p id="rs-auto-usage" class="muted"></p>
+                </details>
+                <p id="rs-auto-error" role="status"></p>
+            </section>
+            <div class="actions research-tools">
+                <button id="rs-insights">概览与历史</button><button id="rs-audit">分类审核</button>
+                <button id="rs-local">本地分析未分类文献</button><button id="rs-scope">分析范围</button>
+                <button id="rs-discover">参考体系推荐</button>
+            </div>
+            <section id="rs-overview" hidden></section><section id="rs-evidence" hidden></section><section id="rs-review" hidden></section>
+            <div class="rs-grid">
+                <aside><h2>领域与主题</h2>
+                    <input id="rs-manager-search" type="search" aria-label="搜索管理树" placeholder="搜索领域或主题">
+                    <div id="rs-tree"></div><hr><details><summary>继承旧主分类</summary><div id="rs-legacy"></div></details>
+                </aside>
+                <aside id="rs-attrs"><h2>主题详情</h2><p class="muted">选择一个领域或主题，查看和编辑它的分类标准。</p></aside>
+                <section class="rs-transfer">
+                    <details id="rs-import" open><summary>新建或导入体系</summary>
+                    <p class="muted">每行一项，依次为领域、一级、二级、细分词。可只填写领域名。</p>
+                    <textarea id="rs-outline" rows="7" placeholder="领域名称&#10;  一级主题&#10;    二级主题&#10;      细分词"></textarea>
+                    <div class="actions"><select id="rs-format"><option value="txt">缩进文本</option><option value="md">Markdown</option><option value="csv">CSV</option><option value="xlsx">Excel</option><option value="json">体系 JSON</option></select>
+                    <select id="rs-indent"><option value="2">2 空格 / Tab</option><option value="4">4 空格 / Tab</option></select>
+                    <input type="file" id="rs-file" accept=".xlsx,.csv,.md,.txt,.json"></div>
+                    <button class="primary" id="rs-preview" disabled>预览差异</button>
+                    <div id="rs-rows"></div><button id="rs-publish" hidden>确认发布所选</button>
+                    </details>
+                    <details><summary>导出体系与模板</summary>
+                    <div class="actions"><button id="rs-export">导出 JSON</button><button id="rs-csv">导出 CSV</button>
+                        <a class="button" href="/api/v1/research/export?fmt=xlsx">导出 Excel</a>
+                        <button id="rs-md">导出 Markdown</button><button id="rs-txt">导出缩进文本</button>
+                        <a class="button" href="/api/v1/research/export?fmt=blank">空白 Excel 模板</a>
+                        <a class="button" href="/api/v1/research/export?fmt=example">示例 Excel 模板</a>
+                    </div>
+                    </details>
+                </section>
+            </div>
+        </section>
+        <section id="library" hidden>
+            <header class="page-heading workspace-heading">
+                <div><h1>文献库</h1><p id="library-count" class="muted" aria-live="polite"></p></div>
+                <div class="actions">
+                    <details id="library-model">
+                        <summary>主模型</summary>
+                        {{ model_role("primary", "主模型") }}
+                    </details>
+                    <button id="primary-reauthorize" type="button" hidden>查看自动分析授权</button>
+                    <dialog id="primary-effort-confirm" aria-labelledby="primary-effort-title">
+                        <form method="dialog">
+                            <h2 id="primary-effort-title">修改主模型思考强度</h2>
+                            <p>思考强度变化可能增加费用和等待时间。已授权的自动分析会暂停派发，请重新核对额度并授权后恢复。</p>
+                            <div class="actions"><button value="cancel" autofocus>取消</button><button class="primary" value="save">确认保存</button></div>
+                        </form>
+                    </dialog>
+                    <button id="toggle-collections" type="button" aria-expanded="true" aria-controls="collection-pane">收藏夹</button>
+                    <button id="toggle-detail" type="button" aria-expanded="true" aria-controls="workspace-detail">详情</button>
+
+                </div>
+            </header>
+            <div class="library-workspace" id="library-workspace">
+            <aside id="collection-pane" class="panel collection-pane" aria-label="文献范围">
+                <div id="tree-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整收藏夹宽度"></div>
+                <a href="/import" class="button primary import-link">＋ 导入 PDF</a>
+                <div class="collection-heading"><h2>收藏夹</h2><button type="button" id="new-collection" aria-label="新建收藏夹" title="新建收藏夹">＋</button></div>
+                <button id="current-tab" type="button" class="scope-button" aria-pressed="true">全部文献</button>
+                <ul class="collection-tree" id="collection-tree" aria-label="收藏夹树"></ul>
+                <p id="collection-empty" class="collection-empty muted">暂无收藏夹</p>
+                <button id="archived-tab" type="button" class="scope-button" aria-pressed="false">已归档</button>
+                <div id="collection-actions" class="collection-actions" hidden>
+                    <button id="new-subcollection" type="button">新建子夹</button>
+                    <button id="rename-collection" type="button">重命名</button>
+                    <button id="move-collection" type="button">移动</button>
+                    <button id="delete-collection" type="button">删除收藏夹</button>
+                </div>
+                <hr><details open><summary>研究主题</summary>
+                <input id="rs-search" type="search" placeholder="搜索领域或主题"><div id="subjects"></div>
+                <button class="scope-button" id="rs-empty">未分类</button><button class="scope-button" id="rs-pending">待确认</button>
+                <button class="scope-button" id="rs-reset">清除主题筛选</button>
+                <button class="scope-button" id="rs-open-candidates">候选大类</button></details>
+                <details><summary>组合筛选</summary><div id="rs-filters"></div></details>
+            </aside>
+            <section class="panel list-pane" aria-label="文献列表">
+                <div class="list-heading"><h2 id="list-scope">全部文献</h2><small id="collection-summary" hidden>含下级收藏夹</small>
+                    <button id="analyze-filter" disabled>分析全部命中</button></div>
+                <div class="library-tools">
+                    <form class="filter-bar" id="library-filter">
+                        <input type="search" id="search" aria-label="搜索标题或作者" placeholder="搜索标题或作者" maxlength="180">
+                        <button type="submit" class="primary">搜索</button>
+                        <a href="/import" class="button primary quick-import">导入 PDF</a>
+                        <button type="button" id="more-filters" aria-expanded="false" aria-controls="field-filters">筛选与排序</button>
+                        <div id="field-filters">
+                        <select id="category" aria-label="主分类"><option value="">历史主分类</option><option value="uncategorized">未分类</option></select>
+                        <details class="tag-filter"><summary id="tag-filter-summary">全部标签</summary><div id="tag-options" class="tag-options"></div></details>
+                        <select id="translation-filter" aria-label="译文筛选">
+                            <option value="">全部译文状态</option><option value="available">有译文</option>
+                            <option value="unavailable">无译文</option>
+                        </select>
+                        <select id="library-sort" aria-label="排序"><option value="newest">最近入库</option><option value="oldest">最早入库</option><option value="title">按标题</option></select>
+                        </div>
+                    </form>
+                </div>
+                <div id="active-filters" aria-label="已应用的筛选条件" hidden></div>
+                <details class="library-agent-filter"><summary>自然语言筛选</summary>
+                    <form id="agent-filter-form">
+                        <div class="inline"><input id="agent-instruction" aria-label="筛选描述" required maxlength="300" placeholder="例如：作者是 Luong、标签是机器翻译"><button type="submit">本地解析</button><button id="rs-parse" type="button">模型预览</button></div>
+                    </form>
+                </details>
+                <p id="agent-filter-summary" class="muted" aria-live="polite" hidden></p>
+                <div id="agent-filter-preview" aria-live="polite" hidden></div>
+                <button id="retry-status" hidden></button>
+                <div class="actions library-batch" aria-label="批量操作">
+                    <span id="batch-count" class="muted" aria-live="polite">已选 0 篇</span><button id="add-memberships" disabled>归入</button>
+                    <button id="remove-memberships" disabled>移出</button><button id="open-exports" disabled>导出所选</button>
+                    <button id="open-agents" disabled>开始处理</button>
+                    <button id="analyze-selected">主题分析</button><button id="audit-batch" disabled>补审参考文献</button>
+                </div>
+                <div id="library-table-wrap">
+                    <table><thead><tr><th scope="col"><input type="checkbox" id="select-all" aria-label="选择本页"></th><th scope="col">文献</th><th scope="col">核心主题与标签</th><th scope="col">状态</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead><tbody id="library-rows"></tbody></table>
+                    <div id="empty-state" class="empty muted" hidden></div>
+                </div>
+                <div id="library-pager" class="pager"><button id="prev-list">上一页</button><span id="list-page"></span><button id="next-list">下一页</button></div>
+            </section>
+            <aside id="workspace-detail" class="panel workspace-detail" aria-label="文献详情">
+                <div id="rs-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整详情宽度"></div>
+                <div id="rs-rail"></div><h2 id="detail-heading">文献详情</h2>
+                <p id="detail-empty" class="muted" aria-live="polite">选择一篇文献查看详情。</p>
+                <div id="detail-content" hidden>
+                    <div class="actions detail-links">
+                        <a id="detail-reader" class="button">打开原文</a>
+                        <div id="detail-actions" class="translation-actions"></div>
+                    </div>
+                    <details open class="rs-part"><summary>题录</summary><h3 id="detail-title"></h3><p id="detail-original-title" class="muted"></p>
+                    <p id="detail-meta" class="muted"></p><a id="detail-doi" target="_blank" rel="noopener" hidden></a>
+                    </details>
+                    <details class="rs-part" open><summary>研究主题</summary><div id="rs-links"></div></details>
+                    <details class="rs-part"><summary>分类建议 · 0</summary><div id="rs-proposals"></div></details>
+                    <details class="rs-part"><summary>中文摘要</summary><p id="detail-abstract" class="detail-abstract"></p></details>
+                    <details class="rs-part"><summary>结构化标签</summary><div id="rs-facets"></div></details>
+                    <details class="rs-part"><summary>收藏夹与自由标签</summary><p id="detail-collections" class="muted"></p><a id="edit-tags">编辑自由标签</a></details>
+                    <details class="rs-part"><summary>笔记</summary><a id="show-notes">阅读笔记</a></details>
+                    <details class="rs-part"><summary>参考文献</summary><a id="show-refs">参考文献</a></details>
+                    <form id="detail-organization" hidden>
+                        <label for="detail-category">主分类</label><select id="detail-category"></select>
+                        <label for="detail-tags">标签（每行一个）</label><textarea id="detail-tags" rows="3"></textarea>
+                        <div class="actions"><button type="submit">保存分类与标签</button></div>
+                        <p id="detail-edit-message" role="status" class="muted"></p>
+                    </form>
+                </div>
+            </aside>
+            </div>
+            <dialog id="collection-dialog" aria-labelledby="collection-dialog-title"><form id="collection-form">
+                <h2 id="collection-dialog-title"></h2><p id="collection-dialog-description"></p>
+                <label id="collection-name-label">名称<input id="collection-name" maxlength="80"></label>
+                <label id="collection-target-label">目标收藏夹<select id="collection-target"></select></label>
+                <ul id="collection-impact" hidden></ul><p id="collection-error" role="status" class="warning"></p>
+                <div class="actions"><button id="collection-submit" class="primary" type="submit">确认</button><button type="button" data-dismiss="collection-dialog">取消</button></div>
+            </form></dialog>
+        </section>
+        <section id="tasks" hidden>
+            <header id="tasks-heading" class="page-heading workspace-heading">
+                <h1>后台任务</h1>
+                <div class="task-filter" id="task-filter" hidden>
+                    <div class="task-switch">
+                        <button id="task-current" aria-pressed="true">任务列表</button>
+                        <button id="task-deleted" aria-pressed="false">已删除</button>
+                    </div>
+                    <label for="task-type" class="sr-only">任务类型</label>
+                    <select id="task-type"><option value="">全部类型</option></select>
+                    <button id="task-batch" hidden disabled>删除所选</button>
+                </div>
+            </header>
+            <p id="task-refresh" class="notice" role="status" hidden></p>
+            <p id="task-empty" class="panel empty muted" role="status" hidden></p>
+            <div id="task-groups"></div>
+            <button type="button" id="task-history" hidden>显示全部历史记录</button>
+        </section>
+        <section id="reader" hidden>
+            <header class="reader-heading">
+                <div class="reader-breadcrumb"><a href="/desktop">返回文献库</a><span aria-hidden="true">/</span><span id="reader-meta" class="muted"></span></div>
+                <h1 id="reader-title"></h1>
+                <div class="reader-actions">
+                    <div class="reader-view-modes" role="group" aria-label="阅读视图">
+                        <button id="read-original" aria-pressed="true">原文</button>
+                        <button id="read-compare" aria-pressed="false" disabled>左右对照</button>
+                        <button id="read-zh" aria-pressed="false" disabled>译文</button>
+                    </div>
+                    <div id="reader-actions" class="translation-actions"></div>
+                    <button id="toggle-notes" aria-expanded="false">阅读笔记</button><button id="toggle-refs" aria-expanded="false">参考文献</button>
+                    <a id="legacy-paper">分类与标签</a>
+                </div>
+            </header>
+            <div class="reader-grid" id="reader-grid">
+                <div id="pdf-panes" class="pdf-panes" data-view="original">
+                    {{ pdf_pane("original-pane", "pdf", "原文 PDF") }}
+                    {{ pdf_pane("translation-pane", "zh-pdf", "中文译文", true) }}
+                </div>
+                <aside id="reader-side" class="reader-pane" hidden>
+                    <div id="reader-notes" class="reader-drawer" hidden></div>
+                    <div id="reader-refs" class="reader-drawer" hidden></div>
+                </aside>
+            </div>
+        </section>
+        <section id="settings" hidden>
+            <header class="page-heading"><h1>设置</h1><small id="release-id"></small></header>
+            <div class="settings-grid">
+                <section class="panel setting" data-group="模型连接"><h2>模型连接</h2>
+                    <label for="model-connection">连接</label><select id="model-connection"></select>
+                    <div id="model-history" hidden><label for="model-version">端点版本</label><select id="model-version"></select></div>
+                    <p class="muted" id="model-status" role="status"></p>
+                    <button type="button" id="import-legacy-models" hidden>复用旧版模型配置</button>
+                    <form id="model-config">
+                        <label for="model-connection-name">连接名称</label><input id="model-connection-name" required maxlength="100">
+                        <label for="base-url">Base URL</label><input id="base-url" type="url" required maxlength="500" placeholder="OpenAI 兼容地址，如 https://provider.example/v1">
+                        <label for="model-names">模型名称（每行一个）</label><textarea id="model-names" required rows="3"></textarea>
+                        <label for="model-key">API Key</label><input id="model-key" type="password" autocomplete="new-password" maxlength="2560" placeholder="保存在 Windows 凭据管理器">
+                        <label class="check"><input type="checkbox" id="clear-key"> 移除已保存的 API Key</label>
+                        <label class="check"><input type="checkbox" id="default-model-connection"> 设为默认连接</label>
+                        <small>单独指定的模型优先于默认连接。</small>
+                        <div class="actions"><button class="primary" id="save-model-connection">保存连接</button><button type="button" id="delete-model-connection">删除连接</button></div>
+                    </form>
+                </section>
+                <section class="panel setting whole-models" id="translation-settings" data-group="翻译与终审">
+                    <h2>翻译与终审</h2>
+                    <small>选择后自动保存，下次任务生效。</small>
+                    {{ model_role("translation", "翻译模型") }}
+                    {{ model_role("final_review", "全文终审") }}
+                    <details><summary>旧版任务模型</summary>
+                        {{ model_role("understanding", "论文理解") }}
+                    </details>
+                </section>
+                <section class="panel setting" data-group="备份与恢复"><h2>备份文献库</h2><p class="muted">备份包含数据库、原 PDF、导出文件、TeX 源码和素材，并生成 SHA-256 校验文件。</p>
+                    <form id="backup-form">
+                        <label for="backup-path">保存为 ZIP</label>
+                        <div class="inline"><input id="backup-path" required><button type="button" data-browse="backup" data-for="backup-path">浏览</button></div>
+                        <label for="backup-evidence">验收 ZIP（可选）</label>
+                        <div class="inline"><input id="backup-evidence"><button type="button" data-browse="zip" data-for="backup-evidence">选择</button></div>
+                        <div class="actions"><button class="primary">创建备份</button></div>
+                    </form>
+                </section>
+                <section class="panel setting" data-group="备份与恢复"><h2>恢复文献库</h2><p class="muted">备份 ZIP 和同名 .sha256 放在一起。恢复会在所选目录下创建文件夹。</p>
+                    <form id="restore-form">
+                        <label for="restore-path">备份 ZIP</label>
+                        <div class="inline"><input id="restore-path" required><button type="button" data-browse="zip" data-for="restore-path">选择</button></div>
+                        <label for="restore-parent">恢复到</label>
+                        <div class="inline"><input id="restore-parent" required><button type="button" data-browse="folder" data-for="restore-parent">浏览</button></div>
+                        <label for="restore-name">新文件夹名称</label><input id="restore-name" required value="恢复的文献库">
+                        <div class="actions"><button class="primary">校验并恢复</button><button type="button" id="open-restored" hidden>打开恢复的文献库</button></div>
+                    </form>
+                </section>
+            </div>
+        </section>
+        <dialog id="remove-dialog" aria-labelledby="remove-title">
+            <form method="dialog">
+                <h2 id="remove-title">删除任务记录</h2>
+                <p id="remove-count"></p>
+                <p class="muted">文献、译文和导出文件都会保留。可在“已删除”中恢复。</p>
+                <div class="actions"><button value="cancel" autofocus>取消</button>
+                    <button class="primary" id="remove-confirm" value="ok">删除记录</button></div>
+            </form>
+        </dialog>
+        <dialog id="tex-dialog" aria-labelledby="tex-title">
+            <header class="tex-heading"><h2 id="tex-title">译文任务详情</h2><button type="button" data-dismiss="tex-dialog">关闭</button></header>
+            <p id="tex-feedback" class="warning" role="status"></p>
+            <p id="tex-progress" role="status"></p>
+            <div id="tex-actions" class="actions"></div>
+            <details id="whole-panel"><summary>全文终审结果与论文理解</summary><div id="whole-content"></div></details>
+            <label><input type="checkbox" id="tex-retain">仅本次在本机加密留存失败候选，24 小时后清理，不随日志导出</label>
+            <div id="tex-saved-batch"></div>
+            <div id="tex-files" class="actions"></div>
+            <nav id="tex-sections"><a href="#tex-progress">进度与文件</a><a href="#tex-settings">范围与模型</a><a href="#tex-scope">审查与校订</a><a href="#tex-usage">历史与用量</a></nav>
+            <div id="tex-settings"></div>
+            <div id="tex-scope" hidden>
+                <div class="tex-heading"><h3>原文阅读顺序</h3><span id="tex-selection" aria-live="polite"></span></div>
+                <label for="tex-filter">段落范围</label>
+                <select id="tex-filter"><option value="all">全部</option><option value="missing">需补译</option><option value="saved">已保存或可复用</option><option value="issues">有疑点</option></select>
+                <div id="tex-rows"></div>
+            </div>
+            <section id="tex-issues" hidden><h3>待确认疑点</h3><div id="tex-issue-rows"></div></section>
+            <section id="tex-editor" hidden>
+                <h3>校订段落 TeX</h3>
+                <p id="tex-editor-source" class="tex-original" lang="en"></p>
+                <form id="tex-editor-form">
+                    <label for="tex-editor-input">对应 TeX 片段</label>
+                    <textarea id="tex-editor-input" rows="8" maxlength="48000" required></textarea>
+                    <div class="actions"><button type="submit" class="primary">保存校订</button><button type="button" id="tex-editor-cancel">收起</button></div>
+                </form>
+                <details id="tex-history"><summary>译文与校订记录</summary><div id="tex-history-rows"></div></details>
+            </section>
+            <details id="tex-usage" hidden><summary>模型请求与用量</summary><div id="tex-usage-rows"></div></details>
+        </dialog>
+        <dialog id="selection-dialog" aria-labelledby="selection-title"><form id="selection-form">
+            <h2 id="selection-title">导出所选文献</h2>
+            <p class="muted">包含文献索引和 Markdown 阅读笔记。</p>
+            <p id="selection-error" class="muted" role="status"></p>
+            <div class="actions"><button class="primary">生成 ZIP</button><button type="button" data-dismiss="selection-dialog">关闭</button></div>
+        </form></dialog>
+        <dialog id="agent-dialog" aria-labelledby="agent-title"><form id="agent-form">
+            <h2 id="agent-title">处理所选论文</h2><p id="agent-selection-count" class="muted"></p>
+            <label class="check"><input type="checkbox" id="run-retrieval" checked> 检索 Agent · 查参考文献和 DOI</label>
+            <label class="check"><input type="checkbox" id="run-translation" checked> 翻译 Agent · 译标题、摘要和作者关键词</label>
+            <p id="agent-error" class="muted" role="status"></p>
+            <div class="actions"><button class="primary">开始处理</button><button type="button" data-dismiss="agent-dialog">关闭</button></div>
+        </form></dialog>
+        <dialog id="exit-dialog"><h2>保存进度并退出？</h2><p>后台任务仍在运行。重新打开工作台可以继续处理未完成部分。</p>
+            <div class="actions"><button type="button" data-dismiss="exit-dialog">返回工作台</button><button type="button" id="exit-accept" class="primary">保存进度并退出</button></div>
+        </dialog>
+    </main>
+    <script type="module" src="/desktop-assets/studio.js"></script>
+</body>
+</html>

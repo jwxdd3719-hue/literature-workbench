@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "locations.html" import location %}
+{% block title %}{{ paper.title or paper.original_name }} · 文献工作台{% endblock %}
+{% block content %}
+<a class="back" href="/papers">← 返回文献库</a>
+<div class="page-head paper-head">
+    <div>
+        <h1>{{ paper.title or paper.original_name }}</h1>
+        <p class="muted">{{ paper.authors|join('、') or '作者原文未提供' }} · {{ paper.year or '年份原文未提供' }} · {{ paper.page_count }} 页</p>
+    </div>
+    <a class="button secondary" href="/papers/{{ paper.id }}/pdf-view/1">打开原 PDF</a>
+</div>
+{% if paper.version_state == 'awaiting_decision' %}
+<p class="message">这份 PDF 与库内论文的已核验 DOI 相同。当前为只读预览。<a href="/import?batch={{ paper.decision_batch_id }}">返回批次选择处理方式</a></p>
+{% endif %}
+<div class="detail-grid">
+    <aside class="outline">
+        <nav aria-label="论文目录">
+            <a href="#ai-notes">AI 阅读笔记</a>
+            <a href="#organization">分类与标签</a>
+            {% if desktop_mode %}
+            <a href="/desktop/papers/{{ paper.id }}?focus=tex">生成 TeX 版</a>
+            {% else %}
+            <a class="{{ 'selected' if not section_id else '' }}" href="/papers/{{ paper.id }}#body">全部正文</a>
+            {% for section in paper.sections %}
+            <a class="{{ 'selected' if section_id == section.id else '' }} {{ 'nested' if section.parent_id else '' }}"
+               href="/papers/{{ paper.id }}?section={{ section.id }}#body">{{ section.title }}</a>
+            {% endfor %}
+            {% endif %}
+            {% if paper.references or paper.raw_doi %}<a href="#references">参考文献与 DOI</a>{% endif %}
+        </nav>
+    </aside>
+    <div class="detail-content">
+        <section class="panel abstract">
+            <h2>作者摘要原文</h2>
+            {% if paper.abstract %}
+            <p>{{ paper.abstract.original_text }}</p>
+            {{ location(paper.id, paper.abstract.page_from, paper.abstract.page_to) }}
+            {% else %}
+            <p class="muted">尚未从 PDF 提取到摘要。</p>
+            {% endif %}
+            <dl class="metadata">
+                <dt>作者关键词</dt><dd>{{ paper.author_keywords|join('、') or '原文未提供' }}</dd>
+            </dl>
+        </section>
+        <div id="initial-review" data-paper-id="{{ paper.id }}">{% include "review.html" %}</div>
+        <p id="review-message" class="message" aria-live="polite" hidden></p>
+        {% if paper.version_state == 'ready' %}
+        <form class="panel organization" id="organization" data-version="{{ paper.organization_version }}">
+            <h2>分类与标签</h2>
+            <div class="form-actions">
+                <label for="organization-category">研究主题（文献库右栏编辑）</label>
+                <select disabled id="organization-category">
+                    <option value="">未分类</option>
+                    {% if paper.category and not paper.category.active %}
+                    <option value="{{ paper.category.id }}" selected>{{ paper.category.name }}（已停用）</option>
+                    {% endif %}
+                    {% for category in categories %}
+                    <option value="{{ category.id }}" {% if paper.category and category.id == paper.category.id %}selected{% endif %}>{{ category.name }}</option>
+                    {% endfor %}
+                </select>
+                <a href="/categories">管理主分类</a>
+            </div>
+            <div class="tag-line" id="organization-tags" aria-label="当前标签">
+                {% for tag in paper.tags %}
+                <span class="tag-chip" data-name="{{ tag.name }}">{{ tag.name }}
+                    <button type="button" data-remove-tag="{{ tag.name }}" aria-label="移除标签 {{ tag.name }}">×</button>
+                </span>
+                {% else %}
+                <span class="muted">暂无标签</span>
+                {% endfor %}
+            </div>
+            <div class="form-actions">
+                <label for="new-tag">新标签</label>
+                <input id="new-tag" maxlength="80">
+                <button class="button secondary" type="button" id="add-tag">添加</button>
+            </div>
+            <div class="form-actions"><button class="button" type="submit" id="save-organization">保存分类与标签</button></div>
+            <p id="organization-message" aria-live="polite" class="muted" hidden></p>
+        </form>
+        {% else %}
+        <section class="panel" id="organization">
+            <h2>分类与标签</h2><p>{{ paper.category.name if paper.category else '未分类' }}</p>
+            {% for tag in paper.tags %}<span class="tag-chip">{{ tag.name }}</span>{% endfor %}
+        </section>
+        {% endif %}
+        {% if not desktop_mode %}
+        <section id="body" data-paper-id="{{ paper.id }}" data-section="{{ section_id or '' }}" data-offset="{{ offset }}">
+            <p id="translation-message" class="message" aria-live="polite" hidden></p>
+            <div id="body-content">{% with paper_id=paper.id %}{% include "body.html" %}{% endwith %}</div>
+        </section>
+        {% endif %}
+        {% if paper.references or paper.raw_doi %}
+        <section class="panel" id="references" data-paper-id="{{ paper.id }}">
+            <p id="doi-message" class="message" aria-live="polite" hidden></p>
+            <div id="reference-content">{% include "references.html" %}</div>
+        </section>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if paper.version_state == 'ready' %}<script src="/static/detail.js" type="module"></script>{% endif %}
+{% if not desktop_mode %}<script src="/static/body.js" type="module"></script>{% endif %}
+{% if paper.references or paper.raw_doi %}<script src="/static/references.js" type="module"></script>{% endif %}
+{% endblock %}

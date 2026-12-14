@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}批量导入 · 文献工作台{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>批量导入</h1><p class="muted">每批最多 {{ limit }} 份 PDF。可在文献库查看已入库的论文。</p></div></div>
+<form class="panel upload" id="import-form" data-limit="{{ limit }}" data-batch="{{ batch_id or '' }}">
+    <label for="files">选择 PDF</label>
+    <input id="files" type="file" name="files" accept=".pdf,application/pdf" multiple required>
+    <div class="muted" id="selection"></div>
+    <details class="data-notice" open>
+        <summary>文件处理与外发范围</summary>
+        <p>PDF 和版面解析保存在本机。新论文的模型分类由本库「研究管理」中的自动分析开关和授权控制。</p>
+        <label><input type="checkbox" name="notes" value="yes"> 生成 AI 阅读笔记及中文摘要（发送标题、关键词、摘要及正文节选，可能产生费用）</label>
+        {% if doi_enabled %}<label><input type="checkbox" name="doi" value="yes"> 同意本批 DOI 联网核验</label>{% endif %}
+        {% if doi_enabled %}<p>DOI 核验向 Crossref 发送已有 DOI，或引文的题名、首位作者姓氏和年份。{% if has_mailto %}Crossref 请求同时附带已配置的联系邮箱。{% endif %}Crossref 未找到 arXiv 引文时，工作台会向 DataCite 查询 DOI 或题名与年份，并在本地比对书目。</p>
+        {% else %}<p>Crossref 核验已关闭。入库时仍会匹配可确认的库内引文。</p>{% endif %}
+    </details>
+    <div><button class="button" type="submit">开始导入</button></div>
+    <p role="alert" id="form-error" class="message" hidden></p>
+</form>
+<section id="batch-result" hidden aria-labelledby="result-title">
+    <div class="page-head"><div><h2 id="result-title">批次进度</h2><p class="muted" id="batch-summary" aria-live="polite"></p></div></div>
+    <ul class="paper-list result-list" id="batch-files"></ul>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/import.js" type="module"></script>{% endblock %}

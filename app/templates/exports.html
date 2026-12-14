@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}导出记录 · 文献工作台{% endblock %}
+{% block content %}
+<div class="page-head"><h1>导出记录</h1><a class="button secondary" href="/papers">返回文献库</a></div>
+{% set labels = {'queued':'排队中','running':'生成中','succeeded':'可下载','partial':'部分文件失败','failed':'失败','interrupted':'已中断'} %}
+{% if records %}<ul class="paper-list result-list">
+    {% for record in records %}<li class="paper-row">
+        <div><a href="/exports/{{ record.id }}">导出 #{{ record.id }}</a><p class="muted">{{ record.paper_count }} 篇</p></div>
+        <span class="pill {{ 'ok' if record.status == 'succeeded' else '' }}">{{ labels[record.status] }}</span>
+    </li>{% endfor %}
+</ul>{% else %}<p class="panel muted">暂无导出记录。</p>{% endif %}
+{% endblock %}
